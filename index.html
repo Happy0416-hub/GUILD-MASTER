@@ -1510,6 +1510,24 @@ function recDefaults(o){o.rec=Object.assign({on:0,min:2,cap:0,keep:1000,log:[]},
 /* 最初の採用担当が必ず求職者に現れるようにする */
 function recSeed(){if(G.recS)return;G.recS=1;if(!G.staff.concat(G.sCand).some(s=>s.role==='recruiter')){G.sCand.unshift(genStaff('recruiter',{sk:1}));G.sCand.length=Math.min(6,G.sCand.length)}}
 /* ============================================================
+   20-J. 描画品質（端末ごとの設定。セーブデータには含めない）
+   ============================================================ */
+/* fps:毎秒の描画回数 dpr:細かさの上限 wx:天候の粒子 tw:通行人 lq:照明の粗さ fx:光のにじみ等 */
+const GFX={high:{n:'高画質',fps:60,mfps:38,dpr:3,wx:1,tw:1,lq:4,fx:1,ui:240,sy:.2},mid:{n:'標準',fps:36,mfps:30,dpr:2,wx:.55,tw:.6,lq:5,fx:1,ui:300,sy:.25},low:{n:'軽量',fps:20,mfps:20,dpr:1.25,wx:.2,tw:.25,lq:8,fx:0,ui:600,sy:.4}};
+const GFXK='guildmaster_gfx';
+const GX=Object.assign({m:'auto',cur:null,wx:1,tw:1},(()=>{try{return JSON.parse(localStorage.getItem(GFXK))||{}}catch(e){return{}}})());
+const smallScr=()=>Math.min(innerWidth,innerHeight)<600;
+if(!GFX[GX.cur])GX.cur=smallScr()?'mid':'high';if(GX.m!=='auto'&&!GFX[GX.m])GX.m='auto';
+let Q=GFX[GX.m==='auto'?GX.cur:GX.m];
+const gfxSave=()=>{try{localStorage.setItem(GFXK,JSON.stringify(GX))}catch(e){}};
+function setGfx(m){GX.m=m;if(m==='auto')GX.cur=smallScr()?'mid':'high';Q=GFX[m==='auto'?GX.cur:m];GP.n=GP.ms=0;GP.slow=0;gfxSave()}
+const gfxGap=()=>1000/(isPC()?Q.fps:Q.mfps)-4;
+const gDpr=()=>Math.min(Q.dpr,window.devicePixelRatio||1);
+/* 実測：描画時間と回数。自動のときは重ければ一段下げる */
+const GP={n:0,ms:0,t:0,fps:0,cost:0,slow:0};
+function gfxMeter(ms,t){GP.n++;GP.ms+=ms;if(!GP.t||t-GP.t>6000){GP.t=t;GP.n=GP.ms=0;return}if(t-GP.t<2000)return;GP.fps=Math.round(GP.n*1000/(t-GP.t));GP.cost=GP.ms/GP.n;const want=isPC()?Q.fps:Q.mfps;GP.t=t;GP.n=GP.ms=0;
+ if(GX.m!=='auto'||document.hidden)return;GP.slow=GP.fps<want*.62||GP.cost>1000/want*.7?GP.slow+1:0;if(GP.slow>=3&&GX.cur!=='low'){GX.cur=GX.cur==='high'?'mid':'low';Q=GFX[GX.cur];GP.slow=0;gfxSave();toast(`動作を軽くするため、画質を「${Q.n}」に下げました`,'info','sys')}}
+/* ============================================================
    21. ギルド内部の描画（シミュレーションから分離）
    ============================================================ */
 const MGX=250,MGT=130,MGB=200,BGW=(GW+GH)*24+MGX*2,BGH=(GW+GH)*12+WALLH+MGT+MGB,OX=GH*24+MGX,OY=WALLH+MGT;
@@ -1649,10 +1667,10 @@ let shadowC=null;function shadow(){if(!shadowC){const b=new PB(24,12,12,6);for(l
 const BUBS={dot:['..........','..........','.##.##.##.','.##.##.##.','..........'],note:['....###...','....#..#..','....#.....','..###.....','..##......'],bang:['....##....','....##....','....##....','..........','....##....'],heart:['.##..##...','.#######..','..#####...','...###....','....#.....']};
 const bubC={};function bub(k){if(!bubC[k]){const b=new PB(18,16);b.r(2,1,14,10,0xfffaf0);b.r(1,2,16,8,0xfffaf0);b.r(7,11,3,1,0xfffaf0);b.p(8,12,0xfffaf0);BUBS[k].forEach((r,y)=>[...r].forEach((c,x)=>c==='#'&&b.p(4+x,3+y,k==='heart'?0xe05a7a:0x4a3a4a)));b.ol(.7);bubC[k]=b.cv()}return bubC[k]}
 function drawGuild(cv,ov,W,H,dpr,dt){
- const z=GV.cam.z,vw=Math.ceil(W/z)+1,vh=Math.ceil(H/z)+1;if(cv.width!==vw||cv.height!==vh){cv.width=vw;cv.height=vh}cv.style.width=vw*z+'px';cv.style.height=vh*z+'px';cv.style.imageRendering=z*dpr<1.4?'auto':'pixelated';
- const g=cv.getContext('2d',{alpha:false});g.imageSmoothingEnabled=false;GV.clock+=dt;const T=GV.clock;
+ const z=GV.cam.z,vw=Math.ceil(W/z)+1,vh=Math.ceil(H/z)+1;const rs=Math.min(1,z*dpr),pw=Math.ceil(vw*rs),ph_=Math.ceil(vh*rs),sm=rs<1;if(cv.width!==pw||cv.height!==ph_){cv.width=pw;cv.height=ph_}cv.style.width=vw*z+'px';cv.style.height=vh*z+'px';cv.style.imageRendering=z*dpr<1.4?'auto':'pixelated';
+ const g=cv.getContext('2d',{alpha:false});g.setTransform(rs,0,0,rs,0,0);g.imageSmoothingEnabled=sm;GV.clock+=dt;const T=GV.clock;
  const hw=W/z/2,hh=H/z/2;GV.cam.x=hw*2>BGW?BGW/2:clamp(GV.cam.x,hw,BGW-hw);GV.cam.y=hh*2>BGH?BGH/2:clamp(GV.cam.y,hh,BGH-hh);const cx=Math.round(GV.cam.x-hw),cy=Math.round(GV.cam.y-hh);GV.cx=cx;GV.cy=cy;
- g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#2a2234';g.fillRect(0,0,vw,vh);g.drawImage(GV.bg,-cx,-cy);
+ g.globalCompositeOperation='source-over';g.globalAlpha=1;g.fillStyle='#2a2234';g.fillRect(0,0,vw,vh);if(rs<.62){if(GV.b2s!==GV.bg){const c=GV.b2||(GV.b2=document.createElement('canvas'));c.width=BGW>>1;c.height=BGH>>1;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(GV.bg,0,0,BGW>>1,BGH>>1);GV.b2s=GV.bg}g.drawImage(GV.b2,-cx,-cy,BGW,BGH)}else g.drawImage(GV.bg,-cx,-cy);
  const h=G.t%DAY/60,ph=h<5.2||h>=19.4?0:h<7.6?1:h<16.8?2:3;const vis=(x,y,m)=>x>cx-m&&x<cx+vw+m&&y>cy-m&&y<cy+vh+m;
  for(const w of WINS){const p=w[0]==='y'?S2(w[1],0,28):S2(0,w[1],28);if(vis(p[0],p[1],50)){const s=winSpr(w[0],ph);g.drawImage(s.c,p[0]-s.ox-cx,p[1]-s.oy-cy)}}
  /* 並べ替え：静的な物は整列済み、人物のみ挿入 */
@@ -1664,11 +1682,11 @@ function drawGuild(cv,ov,W,H,dpr,dt){
  while(ai<ac.length)dA(ac[ai++]);
  if(GV.arr){for(let y=0;y<GH;y++)for(let x=0;x<GW;x++){const o=GV.block[y*GW+x];const p=S2(x+.5,y+.5);if(!vis(p[0],p[1],20))continue;g.fillStyle=o?'rgba(220,80,60,.55)':'rgba(120,230,150,.5)';g.fillRect(p[0]-cx-2,p[1]-cy-1,4,2)}if(GV.arr.o){const it=GV.items.find(i=>i.o&&i.o.id===GV.arr.o);if(it&&it.bx){g.strokeStyle='#ffe27a';g.strokeRect(it.bx[0]-cx-1.5,it.bx[1]-cy-1.5,it.bx[2]+3,it.bx[3]+3)}}}
  /* 日光の差し込み */
- const day=G.wx.k!=='clear'?0:h>7&&h<17?Math.sin((h-7)/10*Math.PI):0;if(day>.05){g.globalCompositeOperation='lighter';g.fillStyle=`rgba(255,226,160,${.11*day})`;for(const w of WINS){const L=2.2+(12-h)*.12;const a=w[0]==='y'?[S2(w[1]-.6,.3),S2(w[1]+.6,.3),S2(w[1]+1.1,L+.6),S2(w[1]-.1,L+.6)]:[S2(.3,w[1]-.6),S2(.3,w[1]+.6),S2(L+.6,w[1]+1.1),S2(L+.6,w[1]-.1)];g.beginPath();a.forEach((p,i)=>g[i?'lineTo':'moveTo'](p[0]-cx,p[1]-cy));g.fill()}g.globalCompositeOperation='source-over'}
+ const day=!Q.fx||G.wx.k!=='clear'?0:h>7&&h<17?Math.sin((h-7)/10*Math.PI):0;if(day>.05){g.globalCompositeOperation='lighter';g.fillStyle=`rgba(255,226,160,${.11*day})`;for(const w of WINS){const L=2.2+(12-h)*.12;const a=w[0]==='y'?[S2(w[1]-.6,.3),S2(w[1]+.6,.3),S2(w[1]+1.1,L+.6),S2(w[1]-.1,L+.6)]:[S2(.3,w[1]-.6),S2(.3,w[1]+.6),S2(L+.6,w[1]+1.1),S2(L+.6,w[1]-.1)];g.beginPath();a.forEach((p,i)=>g[i?'lineTo':'moveTo'](p[0]-cx,p[1]-cy));g.fill()}g.globalCompositeOperation='source-over'}
  /* 照明（低解像度で合成） */
- const am=ambient(h).map((v,i)=>Math.round(v*WXA[G.wx.k][i])),dark=1-(am[0]+am[1]+am[2])/765;if(dark>.03){const lc=lightCv(),q=4,lw=Math.ceil(vw/q),lh=Math.ceil(vh/q);if(lc.width!==lw||lc.height!==lh){lc.width=lw;lc.height=lh}const l=lc.getContext('2d');l.globalCompositeOperation='source-over';l.fillStyle=`rgb(${am})`;l.fillRect(0,0,lw,lh);l.globalCompositeOperation='lighter';const on=Math.min(1,dark*2.4);
-  for(const L of GV.lights){if(!vis(L.x,L.y,L.r*1.3))continue;const r=L.r*1.25*(1+(L.fl?Math.sin(T*9+L.x)*.035+Math.sin(T*23+L.y)*.02:Math.sin(T*3+L.x)*.012));l.globalAlpha=Math.min(1,L.a*on);l.drawImage(glow(L.c),(L.x-r-cx)/q,(L.y-r*.72-cy)/q,r*2/q,r*1.44/q)}l.globalAlpha=1;g.globalCompositeOperation='multiply';g.imageSmoothingEnabled=true;g.drawImage(lc,0,0,lw*q,lh*q);g.imageSmoothingEnabled=false;
-  g.globalCompositeOperation='lighter';for(const L of GV.lights){if(!vis(L.x,L.y,20))continue;g.globalAlpha=.3*on*L.a;g.drawImage(glow(L.c),L.x-16-cx,L.y-14-cy,32,28)}g.globalAlpha=1;g.globalCompositeOperation='source-over'}
+ const am=ambient(h).map((v,i)=>Math.round(v*WXA[G.wx.k][i])),dark=1-(am[0]+am[1]+am[2])/765;if(dark>.03){const lc=lightCv(),q=Q.lq,lw=Math.ceil(vw/q),lh=Math.ceil(vh/q);if(lc.width!==lw||lc.height!==lh){lc.width=lw;lc.height=lh}const l=lc.getContext('2d');l.globalCompositeOperation='source-over';l.fillStyle=`rgb(${am})`;l.fillRect(0,0,lw,lh);l.globalCompositeOperation='lighter';const on=Math.min(1,dark*2.4);
+  for(const L of GV.lights){if(!vis(L.x,L.y,L.r*1.3))continue;const r=L.r*1.25*(1+(L.fl?Math.sin(T*9+L.x)*.035+Math.sin(T*23+L.y)*.02:Math.sin(T*3+L.x)*.012));l.globalAlpha=Math.min(1,L.a*on);l.drawImage(glow(L.c),(L.x-r-cx)/q,(L.y-r*.72-cy)/q,r*2/q,r*1.44/q)}l.globalAlpha=1;g.globalCompositeOperation='multiply';g.imageSmoothingEnabled=true;g.drawImage(lc,0,0,lw*q,lh*q);g.imageSmoothingEnabled=sm;
+  g.globalCompositeOperation='lighter';if(Q.fx)for(const L of GV.lights){if(!vis(L.x,L.y,20))continue;g.globalAlpha=.3*on*L.a;g.drawImage(glow(L.c),L.x-16-cx,L.y-14-cy,32,28)}g.globalAlpha=1;g.globalCompositeOperation='source-over'}
  drawFest(g,cx,cy,T,Math.min(1,dark*2));drawWx(g,cx,cy,vw,vh,dt,T);
  /* エフェクト */
  for(const e of GV.fx){e.t+=dt;const t=e.t/e.l,x=e.x-cx,y=e.y-cy;if(e.k==='spark'){e.x+=e.vx*dt;e.y+=e.vy*dt;if(e.g!==0)e.vy+=160*dt;g.globalAlpha=1-t;g.fillStyle=e.c;g.fillRect(x|0,y|0,2,2)}else if(e.k==='arrow'){const X=lerp(e.x,e.x2,t)-cx,Y=lerp(e.y,e.y2,t)-cy;g.fillStyle='#e8d8a8';const s=Math.sign(e.x2-e.x);for(let i=0;i<9;i++)g.fillRect(X-i*s|0,Y+i*.5*(e.y2<e.y?1:-1)|0,1,1)}
@@ -1747,19 +1765,19 @@ function buildExt(){const s=seasonOf(G.t);if(extC&&extK===s)return extC;extK=s;c
 /* 通行人 */
 const TW=[];let twL=null;
 function townWalk(dt){if(!twL){twL=[];for(let i=0;i<9;i++){const sex=i&1?'f':'m',race=['human','human','elf','dwarf','beast'][i%5],L={...mkLook({race,sex,role:'civ',look:rndLook(race,sex,'civ')}),c1:[0x7a4a4a,0x4a6a7a,0x5a7a4a,0x8a6a3a,0x6a4a7a,0x3a5a5a,0x9a5a3a,0x5a5a6a,0xa07a8a][i]};L.key=lookSeq++;twL.push(L)}}
- const h=hourOf(G.t),bad=['rain','storm','snow'].includes(G.wx.k),n=Math.round((h<5?1:h<8?6:h<20?13:7)*(bad?.45:1)*(festOf(G.t)?1.6:1));
+ const h=hourOf(G.t),bad=['rain','storm','snow'].includes(G.wx.k),n=Math.round((h<5?1:h<8?6:h<20?13:7)*(bad?.45:1)*(festOf(G.t)?1.6:1)*(GX.tw?Q.tw:0));while(TW.length>n+2)TW.pop();
  if(TW.length<n&&chance(.06)){const f=chance(.6),r=chance(.5),o=rf(1.5,4.4);TW.push({fr:f,r,o,f:0,look:pick(twL),s:rf(.9,1.7),p:r?-9.5:(f?GW+9:GH+9),t:rnd()*3,stop:0,kind:'town',id:rnd()})}
  for(const w of TW){w.t+=dt;if(w.stop>0){w.stop-=dt;w.an='talk';w.f=Math.floor(w.t*5)%6}else{w.p+=(w.r?1:-1)*w.s*dt;w.an='walk';w.f=Math.floor(w.t*8*w.s*.8)%8;if(chance(.0012))w.stop=rf(2,5)}}
  }
 function townActors(){const L=[];for(let i=TW.length-1;i>=0;i--){const w=TW[i];if(w.p<-10||w.p>(w.fr?GW:GH)+9.6||TW.length>26){TW.splice(i,1);continue}const x=w.fr?w.p:GW+w.o,y=w.fr?GH+w.o:w.p;const fw=w.r;L.push({look:w.look,x,y,an:w.an,f:w.f,fl:w.fr?(fw?0:1):(fw?1:0),bk:fw?0:1,mv:true,kind:'town',id:w.id})}return L}
 /* 祭りの飾り */
 function drawFest(g,cx,cy,T,on){const f=festOf(G.t);if(!f)return;const C={花祭:['#f8b8d0','#fff0f6','#e87aa8'],星灯祭:['#ffe27a','#8ad0ff','#c8a0ff'],収穫祭:['#f0a030','#d85a2a','#f8d878'],冬灯祭:['#ff6a5a','#ffe9a0','#7ae0a0'],新年祭:['#ff5a4a','#ffd24a','#ffffff']}[f];
- const line=(a,b,n)=>{for(let i=0;i<=n;i++){const t=i/n,x=lerp(a[0],b[0],t)-cx,y=lerp(a[1],b[1],t)+Math.sin(t*3.14)*14-cy;g.fillStyle='#4a3440';if(i<n)g.fillRect(x|0,y|0,3,1);if(i%2){const c=C[(i>>1)%3];if(f==='花祭'||f==='新年祭'){g.fillStyle=c;for(let k=0;k<6;k++)g.fillRect((x-3+k*.5)|0,(y+1+k)|0,Math.max(1,7-k),1)}else{g.fillStyle=c;g.fillRect((x-2)|0,(y+1)|0,5,6);g.fillStyle='#ffffff';g.fillRect((x-1)|0,(y+2)|0,2,2)}if(on>.2){g.globalCompositeOperation='lighter';g.globalAlpha=(.35+.12*Math.sin(T*3+i))*on;g.drawImage(glow('255,200,120'),x-13,y-9,28,26);g.globalAlpha=1;g.globalCompositeOperation='source-over'}}}};
+ const line=(a,b,n)=>{for(let i=0;i<=n;i++){const t=i/n,x=lerp(a[0],b[0],t)-cx,y=lerp(a[1],b[1],t)+Math.sin(t*3.14)*14-cy;g.fillStyle='#4a3440';if(i<n)g.fillRect(x|0,y|0,3,1);if(i%2){const c=C[(i>>1)%3];if(f==='花祭'||f==='新年祭'){g.fillStyle=c;for(let k=0;k<6;k++)g.fillRect((x-3+k*.5)|0,(y+1+k)|0,Math.max(1,7-k),1)}else{g.fillStyle=c;g.fillRect((x-2)|0,(y+1)|0,5,6);g.fillStyle='#ffffff';g.fillRect((x-1)|0,(y+2)|0,2,2)}if(on>.2&&Q.fx){g.globalCompositeOperation='lighter';g.globalAlpha=(.35+.12*Math.sin(T*3+i))*on;g.drawImage(glow('255,200,120'),x-13,y-9,28,26);g.globalAlpha=1;g.globalCompositeOperation='source-over'}}}};
  const P=[-4,2.4,20,26.6].map(x=>S2(x+.5,GH+5.6,46));line(P[0],P[1],20);line(P[2],P[3],20);const q=S2(8.1,GH+1,58),r=S2(12.9,GH+1,58);line(q,r,16);const R=[-1,8.4,14.6,21].map(y=>S2(GW+5.5,y+.5,46));line(R[0],R[1],22);line(R[1],R[2],18);line(R[2],R[3],18)}
 /* 天候の粒子。館の中には降らない */
 const WP=[];const outside=(u,v)=>!(u>-.2&&v>-.2&&u<GW+.1&&v<GH+.1);
 const wxKind=()=>{const k=G.wx.k,s=seasonOf(G.t);if(k==='rain'||k==='storm')return k;if(k==='snow')return'snow';if(s==='sp'&&monthOf(G.t)<5)return'petal';if(s==='au')return'leaf';const h=hourOf(G.t);if(s==='su'&&(h>=20||h<3)&&k==='clear')return'fly';return null};
-function drawWx(g,cx,cy,vw,vh,dt,T){const k=wxKind();const max={rain:150,storm:260,snow:150,petal:34,leaf:26,fly:18}[k]||0,ar=Math.min(1.6,vw*vh/300000+.25);if(k)for(let i=0;i<10&&WP.length<max*ar;i++){const x=cx+rnd()*vw,y=cy+rnd()*(vh+60),q=inv2(x,y);if(!outside(q[0],q[1]))continue;WP.push({k,x,y,z:k==='fly'?rf(8,40):rf(60,200),p:rnd()*6,c:pick(k==='petal'?['#f8c0d8','#ffe0ec','#f0a0c4']:['#d8762c','#c84a2a','#e8b040']),t:0})}
+function drawWx(g,cx,cy,vw,vh,dt,T){const k=GX.wx?wxKind():null;const max={rain:150,storm:260,snow:150,petal:34,leaf:26,fly:18}[k]||0,ar=Math.min(1.6,vw*vh/300000+.25)*Q.wx;if(k)for(let i=0;i<10&&WP.length<max*ar;i++){const x=cx+rnd()*vw,y=cy+rnd()*(vh+60),q=inv2(x,y);if(!outside(q[0],q[1])||x<30||x>BGW-30||y<30||y>BGH-30)continue;WP.push({k,x,y,z:k==='fly'?rf(8,40):rf(60,200),p:rnd()*6,c:pick(k==='petal'?['#f8c0d8','#ffe0ec','#f0a0c4']:['#d8762c','#c84a2a','#e8b040']),t:0})}
  for(let i=WP.length-1;i>=0;i--){const p=WP[i];p.t+=dt;const X=p.x-cx,Y=p.y-p.z-cy;let dead=X<-40||X>vw+40||p.y<cy-40||p.y>cy+vh+260;
   if(p.k==='rain'||p.k==='storm'){p.z-=dt*(p.k==='storm'?430:330);g.fillStyle='rgba(190,215,245,.6)';for(let q=0;q<4;q++)g.fillRect((X+q*(p.k==='storm'?.9:.4))|0,(Y-q*3)|0,1,3);if(p.z<=0){g.fillStyle='rgba(215,235,255,.6)';g.fillRect((X-2)|0,(p.y-cy)|0,5,1);dead=1}}
   else if(p.k==='snow'){p.z-=dt*34;g.fillStyle='#ffffff';g.fillRect((X+Math.sin(T+p.p)*6)|0,Y|0,2,2);if(p.z<=0)dead=1}
@@ -1797,7 +1815,7 @@ class Scene{
  constructor(cv,id,big,src){this.src=src;this.cv=cv;this.id=id;this.big=big;this.off=rnd()*200;this.seen=0;this.B=null;this.u={};this.q=[];this.cur=null;this.fx=[];this.shake=0;this.t=0;this.msg=null}
  get e(){return this.src?this.src():G.exps.find(x=>x.id===this.id)}
  st(i,u){return this.u[i]||(this.u[i]={hp:u.hp,an:null,at:0,dx:0,fl:0})}
- draw(dt){const e=this.e,cv=this.cv,dpr=Math.min(3,window.devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;const cw=Math.round(W*dpr),ch=Math.round(H*dpr);if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}const g=cv.getContext('2d');g.imageSmoothingEnabled=false;
+ draw(dt){const e=this.e,cv=this.cv,dpr=gDpr(),W=cv.clientWidth,H=cv.clientHeight;if(!W||!H)return;const cw=Math.round(W*dpr),ch=Math.round(H*dpr);if(cv.width!==cw||cv.height!==ch){cv.width=cw;cv.height=ch}const g=cv.getContext('2d');g.imageSmoothingEnabled=false;
   if(!e){g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#1c1424';g.fillRect(0,0,W,H);g.fillStyle='#e8d8c0';g.font='14px '+UIF;g.textAlign='center';g.fillText('この遠征は終了しました',W/2,H/2);return}
   if(G.speed===0)dt=0;this.t+=dt;const ter=TERC[e.ter]?e.ter:'plain',BG=terrBG(ter),B=e.B;const sc=this.big?Math.max(1.5,Math.min(W/(B&&B.boss?196:214),H/190)):Math.max(1,Math.min(1.6,H/118));const LW=W/sc,LH=H/sc;const GY=this.big?LH*.66:LH*.7;
   const mv=!B&&['travel','explore','return'].includes(e.ph);if(mv)this.off+=dt*34*Math.sqrt(G.speed||0)*(e.ph==='return'?-1:1);let shx=0,shy=0;if(this.shake>0){this.shake-=dt;shx=rf(-2.5,2.5);shy=rf(-2,2)}
@@ -1805,7 +1823,7 @@ class Scene{
   g.setTransform(1,0,0,1,0,0);g.fillStyle=cssc(TERC[ter][0]);g.fillRect(0,0,cw,ch);layer(BG.sky,.05);layer(BG.far,.2);layer(BG.mid,.55);layer(BG.gr,1);const yb=GY-BG.GY+BG.H;if(yb<LH){X(0,0);g.fillStyle=cssc(sh(TERC[ter][4],-1.4));g.fillRect(-4,yb-1,LW+8,LH-yb+6)}
   /* 屋外は時刻で色味が変わる */
   const inn=ter==='cave'||ter==='ruin'||e.kind==='dun';if(!inn){const a=ambient(G.t%DAY/60);X(0,0);g.globalCompositeOperation='multiply';g.fillStyle=`rgb(${a.map(v=>Math.min(255,v+40))})`;g.fillRect(-4,-40,LW+8,LH+80);g.globalCompositeOperation='source-over'}
-  const wk=ter==='snow'?'snow':inn||ter==='arena'?null:G.wx.k;if(wk==='rain'||wk==='storm'||wk==='snow'){X(0,0);g.fillStyle=wk==='snow'?'#ffffff':'rgba(200,220,250,.55)';for(let i=0;i<(wk==='snow'?60:90);i++){const sp=wk==='snow'?22+hash2(i,1)*16:260;const y=(hash2(i,2)*LH+this.t*sp)%LH,x=(hash2(i,3)*LW+(wk==='snow'?Math.sin(this.t+i)*8:-y*.12)+LW)%LW;g.fillRect(x|0,y|0,wk==='snow'?2:1,wk==='snow'?2:6)}}
+  const wk=ter==='snow'?'snow':inn||ter==='arena'?null:G.wx.k;if(wk==='rain'||wk==='storm'||wk==='snow'){X(0,0);g.fillStyle=wk==='snow'?'#ffffff':'rgba(200,220,250,.55)';for(let i=0;i<(wk==='snow'?60:90)*(GX.wx?Q.wx:0);i++){const sp=wk==='snow'?22+hash2(i,1)*16:260;const y=(hash2(i,2)*LH+this.t*sp)%LH,x=(hash2(i,3)*LW+(wk==='snow'?Math.sin(this.t+i)*8:-y*.12)+LW)%LW;g.fillRect(x|0,y|0,wk==='snow'?2:1,wk==='snow'?2:6)}}
   const spr=(s,x,y,flip,ox,oy,k=1,al=1)=>{g.globalAlpha=al;X(x,y);g.scale(flip?-k:k,k);g.drawImage(s,-ox,-oy);g.globalAlpha=1};
   const shd=(x,y,k)=>{X(x,y);g.scale(k,k);g.drawImage(shadow(),-12,-6)};
   if(!B){this.B=null;this.u={};this.q=[];this.cur=null;const n=e.U.length,lv=e.U.filter(u=>!u.dead);const back=e.ph==='return';lv.forEach((u,i)=>{const a=adv(u.aid);if(!a)return;const x=LW*.5+((n-1)/2-i)*26*(back?-1:1),y=GY+12+(i%2)*9;let an='walk',f=Math.floor(this.t*8+i*3)%8;if(!mv){an=e.ph==='gather'?'squat':e.ph==='survey'?'work':e.ph==='rescue'?'talk':'cheer';f=Math.floor(this.t*4+i)%AF[an]}shd(x,y,1);const L=mkLook(a);spr(heroSpr(L,an,f,false),x,y,back,38,72);if(u.ko&&mv){X(x-6,y-52);g.fillStyle='#ff7a6a';g.fillRect(0,2,6,2);g.fillRect(2,0,2,6)}});
@@ -1961,7 +1979,7 @@ PANELS.hist=()=>{const t=tabs('hist',[['chr','年表'],['dead',`追悼 ${G.dead.
  if(c==='dead')h=G.dead.map((d,i)=>`<div class="row" style="align-items:flex-start">${spr('dead:'+i,46,46)}<div class="g"><b>${esc(d.name)}</b> ${rk(d.rk)}<div class="sub">享年${d.age}・${RACES[d.race].n}・${jobName(d)} Lv${d.lv}</div><div class="sub">${dateStr(d.t)}　${esc(d.where)}</div><div class="sub">${esc(d.cause)}</div><div class="sub">依頼${d.q}・討伐${d.k}・ボス${d.b}${d.ach.length?`・${d.ach.map(esc).join('、')}`:''}</div>${d.pt.length?`<div class="sub">最後の仲間：${d.pt.map(esc).join('、')}</div>`:''}</div></div>`).join('')||'<p class="sub">命を落とした冒険者はいません。</p>';
  if(c==='ret')h=G.retired.map((d,i)=>`<div class="row">${spr('ret:'+i,46,46)}<div class="g"><b>${esc(d.n)}</b><div class="sub">${d.age}歳・${jobName(d)} Lv${d.lv}　依頼${d.q}・討伐${d.k}</div><div class="sub">${dateStr(d.t)}に引退${d.role?`、${STAFF[d.role].n}へ転身`:''}</div></div></div>`).join('')||'<p class="sub">引退した冒険者はいません。</p>';return['歴史記録',t,h]};
 PANELS.menu=()=>['メニュー','',`<div class="menu">${MENU.slice(1).map(m=>`<button ${A_('open',m[0])}><img alt="" src="${icon(m[0])}">${m[1]}</button>`).join('')}<button ${A_('open','sys')}><img alt="" src="${icon('sys')}">設定・セーブ</button></div>`];
-PANELS.sys=()=>{const T=(k,n,d)=>`<div class="row"><div class="g"><b>${n}</b><div class="sub">${d}</div></div><button class="btn sm ${G.set[k]?'':'s'}" ${A_('set',k,G.set[k]?0:1)}>${G.set[k]?'オン':'オフ'}</button></div>`;return['設定・セーブ','',`<h3>セーブデータ</h3><p class="sub">30秒ごとに自動でこの端末のブラウザに保存されます。外部へは送信しません。</p><div class="bs"><button class="btn" ${A_('save')}>今すぐ保存</button><button class="btn s" ${A_('load')}>保存から再読み込み</button></div><h3>書き出し・読み込み</h3><div class="bs"><button class="btn s" ${A_('exp')}>ファイルに書き出す</button><button class="btn s" ${A_('expt')}>文字列を表示</button></div><textarea id="imp" placeholder="書き出した文字列をここに貼り付け" aria-label="セーブ文字列"></textarea><div class="bs"><button class="btn s" ${A_('impt')}>文字列から読み込む</button><button class="btn s" ${A_('impf')}>ファイルから読み込む</button></div><h3>表示</h3>${T('lab','名前の表示','ギルド内部で名前を表示する')}${T('rep','日次報告の自動表示','毎日0時に報告を開く（×30以上では開かない）')}${T('boss','ボス戦の自動観戦','ボス戦が始まると戦闘画面を開き、等速にする（×30以上では開かない）')}<h3>新規ゲーム</h3><p class="sub">いまの世界は消えます。残したい場合は先に書き出してください。</p><div class="bs"><button class="btn r" ${A_('newg')}>最初から始める</button></div><p class="sub" style="margin-top:16px">GUILD MASTER　データ版 v${VERSION}<br>登場する人物・国家・都市・ギルドはすべて架空です。</p>`]};
+PANELS.sys=()=>{const T=(k,n,d)=>`<div class="row"><div class="g"><b>${n}</b><div class="sub">${d}</div></div><button class="btn sm ${G.set[k]?'':'s'}" ${A_('set',k,G.set[k]?0:1)}>${G.set[k]?'オン':'オフ'}</button></div>`;return['設定・セーブ','',`<h3>セーブデータ</h3><p class="sub">30秒ごとに自動でこの端末のブラウザに保存されます。外部へは送信しません。</p><div class="bs"><button class="btn" ${A_('save')}>今すぐ保存</button><button class="btn s" ${A_('load')}>保存から再読み込み</button></div><h3>書き出し・読み込み</h3><div class="bs"><button class="btn s" ${A_('exp')}>ファイルに書き出す</button><button class="btn s" ${A_('expt')}>文字列を表示</button></div><textarea id="imp" placeholder="書き出した文字列をここに貼り付け" aria-label="セーブ文字列"></textarea><div class="bs"><button class="btn s" ${A_('impt')}>文字列から読み込む</button><button class="btn s" ${A_('impf')}>ファイルから読み込む</button></div><h3>画質と軽さ</h3><p class="sub">動きが重い、端末が熱い、電池の減りが早いときは「軽量」にしてください。この設定は端末ごとに保存されます。ゲームの進み方や結果は変わりません。</p><div class="bs">${[['auto','自動'],['high','高画質'],['mid','標準'],['low','軽量']].map(o=>`<button class="btn sm ${GX.m===o[0]?'':'s'}" ${A_('gfx',o[0])} aria-pressed="${GX.m===o[0]}">${o[1]}</button>`).join('')}</div><p class="sub" style="margin-top:7px">${{auto:`端末に合わせて自動で調整します（いまは${Q.n}）`,high:'なめらかに動き、光や天候をすべて描きます',mid:'見た目を保ちつつ、動きと粒子を控えめにします',low:'描画回数と通行人・天候の粒子を減らし、光のにじみを省きます'}[GX.m]}</p>${[['wx','天候の表示','雨・雪・花びらなどを描く'],['tw','街の通行人','通りを歩く人を描く']].map(o=>`<div class="row"><div class="g"><b>${o[1]}</b><div class="sub">${o[2]}</div></div><button class="btn sm ${GX[o[0]]?'':'s'}" ${A_('gfxt',o[0])}>${GX[o[0]]?'オン':'オフ'}</button></div>`).join('')}<h3>表示</h3>${T('lab','名前の表示','ギルド内部で名前を表示する')}${T('rep','日次報告の自動表示','毎日0時に報告を開く（×30以上では開かない）')}${T('boss','ボス戦の自動観戦','ボス戦が始まると戦闘画面を開き、等速にする（×30以上では開かない）')}<h3>新規ゲーム</h3><p class="sub">いまの世界は消えます。残したい場合は先に書き出してください。</p><div class="bs"><button class="btn r" ${A_('newg')}>最初から始める</button></div><p class="sub" style="margin-top:16px">GUILD MASTER　データ版 v${VERSION}<br>登場する人物・国家・都市・ギルドはすべて架空です。</p>`]};
 
 /* ============================================================
    26. モーダル（詳細・編成・報告）
@@ -2147,6 +2165,7 @@ function binfo(){const s=U.scene;if(!s)return;if(U.down)return;const e=s.e;let h
 /* 操作の受け口：data-a="名前:引数…" */
 const canStart=()=>{const f=U.form;return f.k==='quest'?startQuest(G.quests.find(q=>q.id===f.id),f.ids):startDun(G.duns.find(d=>d.id===f.id),f.ids,f.goal)};
 const H={
+ gfx:m=>{setGfx(m);toast(`画質：${m==='auto'?'自動':GFX[m].n}`,'good');refresh()},gfxt:k=>{GX[k]=GX[k]?0:1;gfxSave();if(k==='wx')WP.length=0;else TW.length=0;refresh()},
  recon:()=>{if(!recruiters().length)return toast('先に採用担当を配置してください','bad');G.rec.on=G.rec.on?0:1;toast(G.rec.on?'自動採用を始めました。毎朝9時半に選考します':'自動採用を止めました',G.rec.on?'good':'info');refresh()},
  sevc:(i,c)=>{const e=G.sev.find(x=>x.id===+i);if(!e)return refresh();const x=solveSev(e,+c);U.sr={t:SEV[e.k].n,x};openModal('sevr',Math.random());hud()},open3:(m,v)=>{if(U.scene)closeWatch();openModal(m,v)},swatch:()=>{closeModal();watchSB()},
  war:i=>{U.form={k:'war',id:+i,ids:[]};openModal('war',i)},wstart:()=>{const g=G.guilds.find(g=>g.id===U.form.id),r=startWar(g,U.form.ids);if(r)return toast(r,'bad');closeModal();closePanel();toast(`${g.n}に挑戦状を送った。1時間後に開始！`,'good','sb');hud()},
@@ -2156,7 +2175,7 @@ const H={
  twatch:()=>{closeModal();watchTour()},tent:k=>openModal('tent',k),tpick:(k,i)=>{const E=G.entry[k]=(G.entry[k]||[]).filter(x=>adv(x));i=+i;if(E.includes(i))G.entry[k]=E.filter(x=>x!==i);else if(E.length>=3)toast('出場は3名までです','bad');else E.push(i);refresh()},
  open:(p,t)=>{closeModal();openPanel(p,t)},pclose:closePanel,tab:(p,t)=>{U.tab[p]=t;renderPanel(true)},mx:()=>{if(U.modal==='start')return;closeModal()},notes:()=>{openModal('notes')},
  go:g=>{const[k,...r]=g.split(':');goTo(k,r[0])},speed:s=>{G.speed=+s;if(G.speed>1)G.tf.s=1;U.resume=null;hud()},
- zoom:k=>{const c=GV.cam;if(k==='fit')c.z=fitZ();else zoomAt(innerWidth/2,innerHeight/2,k==='in'?1.3:1/1.3)},
+ zoom:k=>{const c=GV.cam;if(k==='fit'){c.z=fitZ();const q=S2(GW/2,GH/2,WALLH/2);c.x=q[0];c.y=q[1]}else zoomAt(innerWidth/2,innerHeight/2,k==='in'?1.3:1/1.3)},
  arr:()=>{GV.arr=GV.arr?null:{o:null};$('#tArr').classList.toggle('on',!!GV.arr);arrBar()},arrreset:()=>{G.furn={};buildLayout();toast('家具を初期配置に戻しました','good');arrBar()},
  adv:i=>openModal('adv',i),candv:i=>openModal('candv',i),fac:k=>openModal('fac',k),gld:i=>openModal('gld',i),rep:i=>openModal('rep',i),riv:i=>openModal('riv',i),poach:(g,i)=>{const q=G.guilds.find(x=>x.id===+g),a=q&&q.advs.find(x=>x.id===+i);if(a){const r=actPoach(q,a);if(G.advs.includes(a))openModal('adv',i);say(r)}},pickadv:()=>openModal('pickadv'),
  quest:i=>{U.form={k:'quest',id:+i,ids:[]};openModal('quest',i)},dun:i=>{U.form={k:'dun',id:+i,ids:[],goal:1};openModal('dun',i)},
@@ -2224,11 +2243,11 @@ function step(t){let dt=(t-last)/1000;last=t;if(!(dt>0))return;const now=Date.no
  if(U.modal==='start'){dt=Math.min(dt,.1)}else if(real>3&&G.speed){const n=catchUp(real,G.speed);if(n>30){syncActors(true);buildLayout();MAP.own=null;refresh()}dt=.05}
  else{dt=Math.min(dt,.25);acc+=dt*G.speed;let n=Math.floor(acc);acc-=n;n=Math.min(n,30);while(n--)tick()}
  drain();const guildOn=isPC()||!U.panel;
- if(t-drawT>(isPC()?15:26)){const d=Math.min(.1,(t-drawT)/1000);drawT=t;
-  if(guildOn&&!U.scene){syncT+=d;if(syncT>.2){syncT=0;syncActors()}updActors(G.speed?d:0);const s=$('#stage');drawGuild($('#gcv'),$('#ov'),s.clientWidth,s.clientHeight,Math.min(3,devicePixelRatio||1),d)}else if((syncT+=d)>.5){syncT=0;syncActors(true)}
+ if(t-drawT>gfxGap()){const d=Math.min(.1,(t-drawT)/1000);drawT=t;const p0=performance.now();
+  if(guildOn&&!U.scene){syncT+=d;if(syncT>Q.sy){syncT=0;syncActors()}updActors(G.speed?d:0);const s=$('#stage');drawGuild($('#gcv'),$('#ov'),s.clientWidth,s.clientHeight,gDpr(),d)}else if((syncT+=d)>.5){syncT=0;syncActors(true)}
   if(U.scene)U.scene.draw(d);else if(U.panel){document.querySelectorAll('#panel [data-mini]').forEach(c=>{const id=+c.dataset.mini;let s=U.minis.get(id);if(!s)U.minis.set(id,s=new Scene(c,id,false));s.cv=c;s.draw(d)});if(U.panel==='map'&&$('#mapcv'))drawMap($('#mapcv'),U.mapSel)}
-  const sc=document.querySelector('[data-stage]');if(sc)drawStageBox(sc,d)}
- if(t-aniT>240){aniT=t;tutDraw();if(U.panel&&!U.scene)hydrate($('#panel'));if(U.modal)hydrate($('#mbox'))}
+  const sc=document.querySelector('[data-stage]');if(sc)drawStageBox(sc,d);gfxMeter(performance.now()-p0,t)}
+ if(t-aniT>Q.ui){aniT=t;tutDraw();if(U.panel&&!U.scene)hydrate($('#panel'));if(U.modal)hydrate($('#mbox'))}
  if(t-uiT>900){uiT=t;hud();if(U.scene)binfo();else{renderPanel();if(!['start','ask','text','rep','exget','sevr'].includes(U.modal))renderModal()}}else if(U.scene&&t-(U.bt||0)>250){U.bt=t;binfo()}
  if(t-saveT>30000){if(saveT&&U.modal!=='start')saveGame();saveT=t}}
 let syncT=0;
